@@ -1,0 +1,7 @@
+{
+  "mode": "draw",
+  "trip_types": ["beach", "relaxation"],
+  "region": "asia",
+  "count": 3,
+  "seed": 42
+}

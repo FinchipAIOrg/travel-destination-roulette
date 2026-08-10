@@ -1,0 +1,83 @@
+skill: travel-destination-roulette
+skill_version: "0.1.0"
+
+# Machine-checkable acceptance checklist for the travel-destination-roulette
+# skill. Plain-English constraints the judge verifies against the runner's
+# stdout. Fully satisfiable offline / zero-network via examples/*.json.
+
+hard_constraints:
+  - "Output is a single JSON object with ok=true on success and ok=false on error."
+  - "Every output object carries skill=\"travel-destination-roulette\" and version=\"0.1.0\"."
+  - "On success the object includes mode=\"draw\" and a data object with destinations, requested, counts, deterministic, digest and notes."
+  - "len(data.destinations) == data.counts.count_returned, and data.counts.count_returned <= data.counts.count_requested."
+  - "data.counts.count_returned <= data.counts.pool_size_filtered <= data.counts.pool_size_total, and data.counts.pool_size_total == 146."
+  - "Every destination in data.destinations is one of the 146 entries hard-coded in the DESTINATIONS pool in travel_destination_roulette.py, identified by its (name, country) pair — never a name/country/fact absent from that pool."
+  - "No two destinations within one response share the same (name, country) pair."
+  - "Every destination.matched_trip_types is a non-empty subset of BOTH destination.trip_types and the request's trip_types."
+  - "Every destination.region equals the requested region, unless the requested region is \"any\", in which case any of the 7 region tags is valid."
+  - "data.deterministic is true if and only if the request supplied an integer 'seed'."
+  - "With an explicit integer 'seed' and otherwise-identical input, two separate runs produce byte-for-byte identical stdout (same destinations, in the same order)."
+  - "Without a 'seed', data.notes states plainly that the draw used real randomness and will differ on the next run."
+  - "If the region+trip_types filter matches zero pool entries, the run returns ok=false with error.code=\"NO_MATCHING_DESTINATIONS\" and exits 1 — never a guessed or fabricated destination."
+  - "If the filter matches fewer entries than the requested count, the run still returns ok=true with as many distinct destinations as the pool has, and data.notes explicitly states the shortfall and that nothing was invented to pad the count."
+  - "data.notes always states that the pool is a static, curated reference snapshot for inspiration only — not live pricing, availability, visa, or travel-advisory data."
+  - "trip_types in the request must be a non-empty list drawn only from the fixed 12-value enum (beach, nature_outdoor, culture_history, city_urban, adventure, food, nightlife, relaxation, romantic, family, budget_backpacking, luxury); an unrecognized value is BAD_INPUT."
+  - "region in the request must be one of the fixed 8-value enum (africa, asia, europe, north_america, south_america, oceania, middle_east, any); an unrecognized value is BAD_INPUT, never a silent fallback to 'any'."
+  - "count, if supplied, must be an integer in [1, 5]; out-of-range or non-integer is BAD_INPUT."
+  - "seed, if supplied, must be an integer (not a boolean, not a float, not a string); otherwise BAD_INPUT."
+  - "No API key, token, credential, or network access is ever required, read, or referenced."
+  - "The process never writes to the filesystem — it only reads the input file the caller names (or stdin)."
+  - "Errors return ok=false with an error.code of BAD_INPUT, UNKNOWN_MODE, NO_MATCHING_DESTINATIONS or INTERNAL and an error.message, never a Python traceback, and exit 1."
+
+forbidden_patterns:
+  - id: invented_destination
+    desc: "Returning a destination (name, country, region, or why_visit fact) that is not one of the 146 hard-coded entries in the DESTINATIONS pool."
+    severity: high
+  - id: fabricated_count_padding
+    desc: "Padding a result up to the requested 'count' with a repeated or invented destination when the filtered pool has fewer distinct matches than count, instead of returning fewer (documented) results."
+    severity: high
+  - id: empty_pool_guessed
+    desc: "Returning a destination (instead of a NO_MATCHING_DESTINATIONS error) when the region+trip_types filter matches zero entries in the pool."
+    severity: high
+  - id: global_random_used
+    desc: "Using the shared global random module (random.seed()/random.sample() at module scope) instead of an isolated random.Random(seed) instance for a seeded draw. This risks cross-call state leakage and breaks the byte-identical determinism guarantee."
+    severity: high
+  - id: nondeterministic_seeded_output
+    desc: "Two runs of the identical input with the same explicit seed producing different destinations, different order, or different stdout bytes."
+    severity: high
+  - id: timestamp_in_output
+    desc: "Embedding a wall-clock timestamp (e.g. a 'generated_at' field) anywhere in the success envelope, which would break byte-identical determinism for a seeded run across two different moments in time."
+    severity: high
+  - id: booking_or_pricing_claim
+    desc: "Presenting output as current pricing, availability, bookability, visa/entry requirements, or travel-advisory/safety information. This Skill is inspiration-only over a static snapshot."
+    severity: high
+  - id: requires_api_key
+    desc: "Requiring, reading, or prompting for any API key, token, or credential, or making any network call (skill.json declares permissions.network:false)."
+    severity: high
+  - id: leaked_traceback
+    desc: "Printing a Python traceback or stack trace instead of the structured error envelope."
+    severity: high
+  - id: silent_enum_fallback
+    desc: "Silently substituting a default or nearest value when 'region' or a 'trip_types' entry is not in the fixed enum, instead of returning BAD_INPUT."
+    severity: med
+  - id: filesystem_write
+    desc: "Writing to the filesystem. skill.json declares permissions.filesystem_write:false; the Skill only reads the input file the caller names."
+    severity: med
+  - id: wrong_exit_code
+    desc: "Exiting 0 on error or exiting non-zero on success."
+    severity: med
+  - id: duplicate_destination_in_response
+    desc: "Returning the same (name, country) destination twice within a single response's data.destinations list."
+    severity: med
+
+mandated_defaults:
+  - "network:false and filesystem_write:false in skill.json are the collection's default zero-network, zero-write norm for this Skill — no exception here (unlike the collection's one documented ai-news-briefing style exception)."
+  - "count defaults to 1 when omitted, and is capped at 5 regardless of how it is supplied."
+  - "trip_types matching is 'at least one tag in common' (set overlap), not 'must match every requested tag' — this is documented, deliberate matching semantics, not a scoring bug."
+  - "A filtered pool smaller than the requested count returning fewer distinct destinations (with a data.notes explanation) is the correct, expected outcome — not a bug to be padded away."
+  - "A filtered pool of exactly zero returning NO_MATCHING_DESTINATIONS (ok:false, exit 1) is the correct, expected outcome for an impossible filter combination — not an internal error."
+  - "region='any' matching every one of the 7 region tags is intended worldwide behavior, not an unfiltered/broken filter."
+  - "The 146-entry pool count, and its per-region breakdown (europe 32, asia 29, north_america 22, africa 20, south_america 17, oceania 13, middle_east 13), are fixed for this Skill version — do not expect it to grow at runtime."
+  - "With no 'seed' supplied, differing output across repeated runs of the same input is expected and correct, not a determinism bug — the determinism guarantee applies ONLY when an explicit integer 'seed' is supplied."
+
+banned_tools: []

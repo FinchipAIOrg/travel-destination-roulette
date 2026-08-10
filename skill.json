@@ -1,0 +1,94 @@
+{
+  "name": "travel-destination-roulette",
+  "version": "0.1.0",
+  "description": "A callable Skill that draws random real-world travel destination INSPIRATION from a curated, hand-built offline pool of 146 well-known cities/places spanning 7 continents-region groups. Given trip_type preferences (a fixed 12-value enum: beach, nature_outdoor, culture_history, city_urban, adventure, food, nightlife, relaxation, romantic, family, budget_backpacking, luxury) and a region (africa, asia, europe, north_america, south_america, oceania, middle_east, or any for worldwide), it filters the pool and randomly draws 1-5 distinct destinations, each with a real, checkable one-line 'why visit' fact (landmark, UNESCO status, or well-known specialty). This is an idea-generation / trip-brainstorming tool, NOT a booking engine, NOT a flight/hotel search, and NOT a live pricing, availability, visa, or travel-advisory feed -- the pool is a static snapshot bundled with the Skill. With an explicit integer 'seed' the draw is fully deterministic (byte-identical stdout for identical input, via random.Random(seed), never the global random module); without a seed the draw uses real randomness. It will never invent a destination not in the curated pool to fill a requested count -- a filtered pool smaller than count returns fewer (documented in data.notes) instead of fabricating extras, and a filtered pool of zero returns a NO_MATCHING_DESTINATIONS error instead of a guess.",
+  "entrypoint": "travel_destination_roulette.py",
+  "runtime": {
+    "type": "python",
+    "python": ">=3.9",
+    "command": "python3 travel_destination_roulette.py",
+    "dependencies": "requirements.txt"
+  },
+  "permissions": {
+    "network": false,
+    "filesystem_write": false,
+    "environment_variables": []
+  },
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "type": "string",
+        "enum": ["draw"]
+      },
+      "trip_types": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "beach", "nature_outdoor", "culture_history", "city_urban", "adventure",
+            "food", "nightlife", "relaxation", "romantic", "family",
+            "budget_backpacking", "luxury"
+          ]
+        },
+        "minItems": 1,
+        "description": "Required. Non-empty list of 1 or more trip-type preferences from the fixed 12-value enum. A destination matches if it shares AT LEAST ONE tag with this list (not all). An unrecognized value is BAD_INPUT, never silently dropped. Duplicates are silently deduped, order-preserving."
+      },
+      "region": {
+        "type": "string",
+        "enum": ["africa", "asia", "europe", "north_america", "south_america", "oceania", "middle_east", "any"],
+        "description": "Required. One geographic region to draw from, or 'any' for worldwide (matches every region). An unrecognized value is BAD_INPUT, never a silent fallback to 'any'."
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5,
+        "description": "Optional. How many distinct destinations to draw. Defaults to 1, capped at 5. If the filtered pool has fewer entries than 'count', fewer distinct destinations are returned (documented in data.notes) rather than fabricating extras."
+      },
+      "seed": {
+        "type": "integer",
+        "description": "Optional integer. When supplied, the draw is fully deterministic: identical input always produces byte-identical stdout (random.Random(seed)). When omitted, the draw uses real randomness (random.Random() self-seeded) and is expected to differ run to run."
+      }
+    },
+    "required": ["mode", "trip_types", "region"]
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "ok": { "type": "boolean" },
+      "skill": { "type": "string" },
+      "version": { "type": "string" },
+      "mode": { "type": "string" },
+      "data": {
+        "type": "object",
+        "properties": {
+          "destinations": { "type": "array" },
+          "requested": { "type": "object" },
+          "counts": { "type": "object" },
+          "deterministic": { "type": "boolean" },
+          "digest": { "type": "string" },
+          "notes": { "type": "array" }
+        }
+      },
+      "error": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "required": ["ok", "skill", "version"]
+  },
+  "compliance_notes": [
+    "IDEA GENERATION, NOT BOOKING: this Skill returns destination NAMES and a static one-line fact for trip inspiration only. It is NOT a flight/hotel search, NOT a booking engine, and returns NO prices, NO availability, NO visa/entry requirements, and NO travel-advisory or safety information. All of that must be verified independently and changes constantly -- this pool is a fixed, hand-curated snapshot bundled with the Skill code, not a live feed.",
+    "NEVER FABRICATES: every destination returned comes from the bundled 146-entry DESTINATIONS pool in travel_destination_roulette.py. If the region+trip_types filter matches fewer entries than the requested 'count', the Skill returns fewer distinct destinations (documented in data.notes) rather than inventing additional ones. If the filter matches zero entries, it returns a NO_MATCHING_DESTINATIONS error instead of guessing.",
+    "DETERMINISM: with an explicit integer 'seed', two runs of identical input produce byte-for-byte identical stdout -- the draw uses random.Random(seed), never the global 'random' module, and no wall-clock timestamp is ever included in the output. Without 'seed', the draw uses real randomness (random.Random() self-seeded from OS entropy) and different runs are expected to differ; this is documented behavior, not nondeterminism to be fixed.",
+    "NO NETWORK, NO API KEY: permissions.network=false. The entire destination pool ships inside the Skill's own Python file; no HTTP calls are ever made and no credential is ever read.",
+    "NO FILESYSTEM WRITES: permissions.filesystem_write=false. The Skill only ever reads the input JSON file the caller names (or stdin) and never writes anything to disk.",
+    "FIXED ENUMS: 'trip_types' items must come from the exact 12-value enum (beach, nature_outdoor, culture_history, city_urban, adventure, food, nightlife, relaxation, romantic, family, budget_backpacking, luxury); 'region' must be one of the 7 continent-scale region tags or 'any'. An unrecognized value in either field is BAD_INPUT, never a silent fallback or a silently dropped item.",
+    "MATCH SEMANTICS: a destination matches the requested trip_types if it shares AT LEAST ONE tag (set overlap, not 'must match all'). This is a deliberate choice to keep filters usable when a user selects multiple interests at once; it is documented in SKILL.md and README.md, not an accidental looseness.",
+    "REGION CLASSIFICATION NOTES (documented, not an error): Turkey (Istanbul, Cappadocia) is tagged 'middle_east', a common travel-industry grouping, even though Istanbul geographically straddles Europe and Asia. Russia's Moscow and Saint Petersburg are tagged 'europe' (both sit in European Russia). Egypt is tagged 'africa', its standard continental classification.",
+    "FACTUAL BLURBS: every 'why_visit' line is a real, checkable, well-known fact about the place (a named landmark, a UNESCO World Heritage listing, or a widely reported specialty) written from general knowledge at build time, not fetched live and not invented. These facts are not guaranteed current (e.g. UNESCO listings, record-holder titles) and should be treated as descriptive color, not verified real-time data."
+  ]
+}
